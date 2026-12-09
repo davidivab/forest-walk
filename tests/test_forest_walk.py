@@ -256,7 +256,8 @@ class Options(unittest.TestCase):
         finally:
             sys.argv = original
         self.assertEqual(out.getvalue(), f"forest-walk {fw.__version__}\n")
-        pyproject = open(os.path.join(os.path.dirname(__file__), "..", "pyproject.toml")).read()
+        with open(os.path.join(os.path.dirname(__file__), "..", "pyproject.toml")) as f:
+            pyproject = f.read()
         self.assertTrue(re.search(r'^dynamic = \["version"\]', pyproject, re.M))
 
     def test_unknown_options_are_rejected(self):
