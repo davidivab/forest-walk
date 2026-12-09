@@ -9,6 +9,8 @@ It is made to sit in a pane next to your work. If you run your coding agents in
 they need you or when they finish: double jump to catch one and read what it
 says.
 
+![forest-walk running in a Herdr dashboard, next to cswap, btop and lazydocker](docs/dashboard.png)
+
 Single file, pure Python standard library, about 20% of one CPU core (5% with
 `--normal`).
 
