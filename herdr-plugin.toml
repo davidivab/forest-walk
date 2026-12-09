@@ -4,7 +4,7 @@
 
 id = "davidivab.forest-walk"
 name = "Forest Walk"
-version = "0.1.1"
+version = "0.2.0"
 min_herdr_version = "0.9.5"
 description = "A pseudo-3D forest walk in a pane: agents that need you or that finished float in as balloons. Needs Python 3.12+."
 # The game reads keys with termios, which Windows does not have.
