@@ -26,7 +26,7 @@ save CPU.
 Run with --demo-balloons to try the balloons with two sample agents.
 Run with --version to print the version.
 """
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 import bisect
 import json
