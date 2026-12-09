@@ -25,7 +25,7 @@ save CPU.
 Run with --demo-balloons to try the balloons with two sample agents.
 Run with --version to print the version.
 """
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 import json
 import math
