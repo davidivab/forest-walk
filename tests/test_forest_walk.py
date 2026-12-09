@@ -238,6 +238,19 @@ class AgentBalloons(unittest.TestCase):
         self.assertEqual(fw.safe_text("ok ✅ 漢"), "ok ? ?")
 
 
+class Options(unittest.TestCase):
+    def test_fine_pixels_are_the_default_and_normal_is_opt_in(self):
+        self.assertEqual(fw.parse_options([]), {"fine": True, "demo": False})
+        self.assertEqual(fw.parse_options(["--normal"]), {"fine": False, "demo": False})
+        self.assertEqual(fw.parse_options(["--demo-balloons"]), {"fine": True, "demo": True})
+
+    def test_unknown_options_are_rejected(self):
+        for args in (["--fine"], ["--nope"]):
+            with self.subTest(args=args), self.assertRaises(SystemExit) as raised:
+                fw.parse_options(args)
+            self.assertIn(args[0], str(raised.exception.code))
+
+
 class Rendering(unittest.TestCase):
     def test_every_hour_and_speed_renders_valid_frames_in_both_modes(self):
         for fine in (False, True):

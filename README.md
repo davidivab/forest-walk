@@ -9,12 +9,15 @@ It is made to sit in a pane next to your work. If you run your coding agents in
 they need you or when they finish: double jump to catch one and read what it
 says.
 
-Single file, pure Python standard library, about 5% of one CPU core.
+Single file, pure Python standard library, about 20% of one CPU core (5% with
+`--normal`).
 
 ## Install
 
 Requires Python 3.12+, macOS or Linux, and a terminal with 24-bit color
-(Ghostty, iTerm2, WezTerm, Kitty, Alacritty, Windows Terminal via WSL...).
+(Ghostty, iTerm2, WezTerm, Kitty, Alacritty, Windows Terminal via WSL...). The
+default small pixels also need a font that draws Unicode sextant characters; if
+you see boxes or odd symbols, run with `--normal`.
 macOS Terminal.app does not support 24-bit color.
 
 ```sh
@@ -84,7 +87,7 @@ forest-walk --demo-balloons
 
 | Option | What it does |
 | --- | --- |
-| `--fine` | Smaller pixels: six per terminal cell instead of two. Needs a font or terminal that draws Unicode sextant characters, and uses about three times more CPU. |
+| `--normal` | Bigger pixels: two per terminal cell instead of six. Use it if your font or terminal does not draw Unicode sextant characters, or to use about a quarter of the CPU. |
 | `--demo-balloons` | Two sample agents, to see the balloons in action. |
 | `--help` | Show the help. |
 
@@ -93,9 +96,11 @@ The score is saved in `~/.local/state/forest-walk/state.json`. Set
 
 ## How it works
 
-Each terminal cell shows two pixels with the upper half block character `▀`:
-the top pixel is the character color and the bottom pixel is the background
-color, both in 24-bit color. The road and trees use the same trick as the
+Each terminal cell shows six pixels, in a 2 by 3 grid, with the Unicode sextant
+characters: the lit pixels take the character color and the rest the background
+color, both in 24-bit color. A cell holds only two colors, so each one keeps the
+two most different colors of its six pixels. With `--normal`, each cell shows
+two pixels with the upper half block character `▀`. The road and trees use the same trick as the
 pseudo-3D racing games of the 1980s: every screen row maps to a distance, so
 things scale with `1 / distance` as they approach.
 

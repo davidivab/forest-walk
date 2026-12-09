@@ -19,7 +19,9 @@ Keys:
                 space closes it and the walk goes on. A missed balloon comes back.
   q             quit; the score is kept for the next session
 
-Run with --fine for smaller pixels: six per terminal cell instead of two.
+Pixels are small by default: six per terminal cell (Unicode sextants). Run with
+--normal for bigger pixels, two per cell, if your font lacks sextants or to
+save CPU.
 Run with --demo-balloons to try the balloons with two sample agents.
 """
 import json
@@ -1137,21 +1139,27 @@ def save_score(score):
         pass  # losing the score must never crash the exit
 
 
+def parse_options(args):
+    """Fine pixels are the default; --normal switches to two pixels per cell."""
+    unknown = [a for a in args if a not in ("--normal", "--demo-balloons")]
+    if unknown:
+        sys.exit(f"forest-walk: unknown option {unknown[0]} (see --help)")
+    return {"fine": "--normal" not in args, "demo": "--demo-balloons" in args}
+
+
 def main():
     args = sys.argv[1:]
     if "-h" in args or "--help" in args:
         print(__doc__.strip())
         return
-    unknown = [a for a in args if a not in ("--fine", "--demo-balloons")]
-    if unknown:
-        sys.exit(f"forest-walk: unknown option {unknown[0]} (see --help)")
+    options = parse_options(args)
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         sys.exit("forest-walk: needs an interactive terminal")
     scene = Scene()
     scene.score = load_score()
     try:
-        watcher = DemoWatcher() if "--demo-balloons" in args else AgentWatcher()
-        run(scene, watcher, fine="--fine" in args)
+        watcher = DemoWatcher() if options["demo"] else AgentWatcher()
+        run(scene, watcher, fine=options["fine"])
     except KeyboardInterrupt:
         pass
     finally:
