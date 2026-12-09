@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "forest-walk"
+version = "0.1.0"
+description = "A pseudo-3D forest walk for your terminal, with Herdr agent balloons."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+authors = [{ name = "davidivab" }]
+keywords = ["terminal", "tui", "game", "ascii", "herdr", "claude-code", "agents"]
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Games/Entertainment",
+    "Topic :: Terminals",
+]
+
+[project.urls]
+Homepage = "https://github.com/davidivab/forest-walk"
+Issues = "https://github.com/davidivab/forest-walk/issues"
+
+[project.scripts]
+forest-walk = "forest_walk:main"
+
+[tool.hatch.build.targets.wheel]
+only-include = ["forest_walk.py"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["forest_walk.py", "tests", "README.md", "LICENSE", "pyproject.toml"]

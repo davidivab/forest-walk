@@ -1,0 +1,257 @@
+"""Headless tests for forest_walk: game rules, rendering and Herdr balloons.
+
+Run with: python3 -m unittest discover -s tests
+"""
+import io
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import forest_walk as fw  # noqa: E402
+
+DT = 1 / 12
+
+
+def make_scene(kmh=fw.MIN_KMH, pw=140, ph=72):
+    scene = fw.Scene()
+    scene.resize(pw, ph)
+    scene.kmh = kmh
+    return scene
+
+
+def event(kind, n=1):
+    return {"kind": kind, "label": f"agent{n}", "where": "Work > Tab", "title": "task",
+            "detail": ["line one", "line two"]}
+
+
+def run_to_obstacle(scene, kind, presses):
+    """Put one obstacle ahead and press space `presses` times just before it arrives."""
+    scene.obstacles = [{"z": scene.pos + 3, "kind": kind, "shift": 0, "done": False}]
+    scene.next_obstacle_z = scene.pos + 1000
+    arrive = (3 - fw.HIT_DEPTH) / (scene.kmh * fw.UNITS_PER_KMH)
+    t, pressed = 0.0, 0
+    while not scene.obstacles[0]["done"]:
+        if pressed < presses and t >= arrive - 0.3 + pressed * 0.2:
+            scene.jump()
+            pressed += 1
+        scene.step(DT)
+        t += DT
+
+
+def run_to_balloon(scene, presses):
+    """Advance until the nearest balloon is resolved, jumping `presses` times just before."""
+    target = min(scene.balloons, key=lambda b: b["z"])
+    pressed = 0
+    while True:
+        d = target["z"] - scene.pos
+        rate = scene.kmh * fw.UNITS_PER_KMH + fw.BALLOON_DRIFT
+        if pressed < presses and (d - fw.HIT_DEPTH) / rate <= 0.3 - pressed * 0.15:
+            scene.jump()
+            pressed += 1
+        scene.step(DT)
+        if target not in scene.balloons or target["z"] - scene.pos > d + 1:
+            return target["key"]
+
+
+class SpeedAndSteering(unittest.TestCase):
+    def test_speed_starts_at_3_and_moves_in_1_kmh_steps_between_3_and_20(self):
+        scene = fw.Scene()
+        self.assertEqual(scene.kmh, 3)
+        scene.faster()
+        self.assertEqual(scene.kmh, 4)
+        for _ in range(30):
+            scene.faster()
+        self.assertEqual(scene.kmh, 20)
+        for _ in range(30):
+            scene.slower()
+        self.assertEqual(scene.kmh, 3)
+
+    def test_gait_follows_speed(self):
+        self.assertFalse(make_scene(7).running)
+        self.assertTrue(make_scene(8).running)
+        self.assertTrue(make_scene(12).sprinting)
+
+    def test_path_bends_5_percent_per_press_up_to_30_and_straightens(self):
+        scene = make_scene()
+        scene.steer(1)
+        self.assertAlmostEqual(scene.bend_target, 0.05)
+        for _ in range(10):
+            scene.steer(1)
+        self.assertAlmostEqual(scene.bend_target, 0.30)
+        for _ in range(int(12 / DT)):
+            scene.step(DT)
+        self.assertEqual(scene.bend_target, 0.0)
+
+    def test_arrow_keys_and_spaces_are_parsed(self):
+        scene = make_scene(12)
+        fw.apply_keys(scene, b"\x1b[A\x1b[C  ")
+        self.assertEqual(scene.kmh, 13)
+        self.assertAlmostEqual(scene.bend_target, 0.05)
+        self.assertEqual(scene.jumps_used, 2)
+
+
+class ObstaclesAndScore(unittest.TestCase):
+    def test_obstacles_only_appear_from_12_kmh(self):
+        scene = make_scene(11)
+        scene.spawn()
+        self.assertEqual(scene.obstacles, [])
+        scene.kmh = 12
+        scene.spawn()
+        self.assertAlmostEqual(scene.obstacles[0]["z"] - scene.pos, fw.FIRST_OBSTACLE)
+
+    def test_puddle_needs_one_jump_and_rock_needs_two(self):
+        cases = [("puddle", 1, 1), ("puddle", 0, 0), ("rock", 2, 1), ("rock", 1, 0)]
+        for kind, presses, score in cases:
+            with self.subTest(kind=kind, presses=presses):
+                scene = make_scene(12)
+                run_to_obstacle(scene, kind, presses)
+                self.assertEqual(scene.score, score)
+
+    def test_a_stumble_resets_the_score(self):
+        scene = make_scene(12)
+        run_to_obstacle(scene, "puddle", 1)
+        run_to_obstacle(scene, "rock", 2)
+        self.assertEqual(scene.score, 2)
+        run_to_obstacle(scene, "puddle", 0)
+        self.assertEqual(scene.score, 0)
+
+    def test_three_stumbles_in_a_row_drop_the_speed_to_3(self):
+        scene = make_scene(13)
+        run_to_obstacle(scene, "puddle", 0)
+        run_to_obstacle(scene, "rock", 0)
+        run_to_obstacle(scene, "puddle", 1)  # a clear in between restarts the count
+        run_to_obstacle(scene, "puddle", 0)
+        run_to_obstacle(scene, "puddle", 0)
+        self.assertEqual(scene.kmh, 13)
+        run_to_obstacle(scene, "rock", 0)
+        self.assertEqual(scene.kmh, 3)
+
+    def test_score_is_drawn_top_right_even_at_zero(self):
+        scene = make_scene()
+        buf = scene.render()
+        corner = [buf[y][x] for y in range(2, 8) for x in range(scene.pw - 8, scene.pw)]
+        self.assertIn(fw.SCORE_COLOR, corner)
+
+    def test_score_survives_a_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            original = fw.STATE_FILE
+            fw.STATE_FILE = os.path.join(tmp, "state.json")
+            try:
+                self.assertEqual(fw.load_score(), 0)
+                fw.save_score(7)
+                self.assertEqual(fw.load_score(), 7)
+                with open(fw.STATE_FILE, "w") as f:
+                    f.write("not json")
+                self.assertEqual(fw.load_score(), 0)
+            finally:
+                fw.STATE_FILE = original
+
+
+class AgentBalloons(unittest.TestCase):
+    def test_balloons_start_far_and_keep_a_gap_between_them(self):
+        scene = make_scene()
+        scene.sync_agents({("p1", "blocked", 1): event("red", 1), ("p2", "done", 2): event("blue", 2),
+                           ("p3", "done", 3): event("blue", 3)})
+        zs = sorted(b["z"] for b in scene.balloons)
+        self.assertGreaterEqual(zs[0] - scene.pos, fw.BALLOON_START - 1e-9)
+        for a, b in zip(zs, zs[1:]):
+            self.assertGreaterEqual(b - a, fw.BALLOON_GAP - 1e-9)
+
+    def test_a_missed_balloon_comes_back_at_the_end_of_the_queue(self):
+        scene = make_scene()
+        scene.sync_agents({("p1", "blocked", 1): event("red", 1), ("p2", "done", 2): event("blue", 2)})
+        key = run_to_balloon(scene, presses=1)
+        self.assertIsNone(scene.bubble)
+        self.assertIn(key, [b["key"] for b in scene.balloons])
+
+    def test_double_jump_catches_a_balloon_and_space_restores_the_speed(self):
+        scene = make_scene(14)
+        scene.sync_agents({("p1", "blocked", 1): event("red", 1)})
+        key = run_to_balloon(scene, presses=2)
+        self.assertEqual(scene.bubble["key"], key)
+        self.assertEqual(scene.kmh, fw.BUBBLE_KMH)
+        scene.jump()
+        self.assertIsNone(scene.bubble)
+        self.assertEqual(scene.kmh, 14)
+
+    def test_balloons_can_be_caught_while_walking(self):
+        scene = make_scene(3)
+        scene.sync_agents({("p1", "done", 1): event("blue", 1)})
+        run_to_balloon(scene, presses=2)
+        self.assertIsNotNone(scene.bubble)
+
+    def test_a_caught_event_does_not_return_but_a_new_one_does(self):
+        scene = make_scene()
+        scene.sync_agents({("p1", "blocked", 1): event("red")})
+        scene.caught.add(scene.balloons.pop()["key"])
+        scene.sync_agents({("p1", "blocked", 1): event("red")})
+        self.assertEqual(scene.balloons, [])
+        scene.sync_agents({("p1", "blocked", 2): event("red")})
+        self.assertEqual(len(scene.balloons), 1)
+
+    def test_handling_the_agent_in_herdr_removes_its_balloon(self):
+        scene = make_scene()
+        scene.sync_agents({("p1", "blocked", 7): event("red", 1), ("p2", "done", 8): event("blue", 2)})
+        scene.sync_agents({("p2", "done", 8): event("blue", 2)})
+        self.assertEqual([b["key"] for b in scene.balloons], [("p2", "done", 8)])
+        scene.sync_agents({})
+        self.assertEqual(scene.balloons, [])
+
+    def test_the_bubble_shows_the_agent_message(self):
+        scene = make_scene()
+        scene.sync_agents({("p", "done", 1): event("blue", 1)})
+        scene.open_bubble(scene.balloons.pop())
+        term = object.__new__(fw.Terminal)
+        term.fg_cache, term.bg_cache = {}, {}
+        out = io.StringIO()
+        with redirect_stdout(out):
+            term.draw(scene.render(), 140, 36, scene.hud(), scene)
+        self.assertIn("agent1", out.getvalue())
+        self.assertIn("line two", out.getvalue())
+
+    def test_agent_screen_text_is_cleaned(self):
+        text = "───\n  ❯ \nDo you want to proceed?\n\x1b[31m\n"
+        self.assertEqual(fw.clean_lines(text, 5), ["Do you want to proceed?"])
+        self.assertEqual(fw.safe_text("ok ✅ 漢"), "ok ? ?")
+
+
+class Rendering(unittest.TestCase):
+    def test_every_hour_and_speed_renders_valid_frames_in_both_modes(self):
+        for fine in (False, True):
+            scene = fw.Scene()
+            if fine:
+                scene.resize(280, 108, aspect=0.75, per_col=2)
+            else:
+                scene.resize(140, 72)
+            for hour in (0, 5.5, 6.5, 12, 18.6, 22):
+                for kmh in (3, 15, 20):
+                    with self.subTest(fine=fine, hour=hour, kmh=kmh):
+                        scene.hour, scene.kmh = hour, kmh
+                        scene.spawn()
+                        scene.step(DT)
+                        scene.hour = hour
+                        buf = scene.render()
+                        self.assertEqual(len(buf), scene.ph)
+                        self.assertTrue(all(len(row) == scene.pw for row in buf))
+                        self.assertTrue(all(0 <= v <= 255 for row in buf for c in row for v in c))
+
+    def test_sun_by_day_and_moon_by_night(self):
+        scene = make_scene()
+        scene.hour = 12
+        self.assertIsNotNone(scene.body_position(6.0))
+        self.assertIsNone(scene.body_position(18.0))
+        scene.hour = 0
+        self.assertIsNone(scene.body_position(6.0))
+        self.assertIsNotNone(scene.body_position(18.0))
+
+    def test_sextant_glyph_table(self):
+        self.assertEqual(len(set(fw.SEXTANTS)), 64)
+        self.assertEqual(fw.SEXTANTS[1], "\U0001FB00")
+        self.assertEqual(fw.SEXTANTS[62], "\U0001FB3B")
+
+
+if __name__ == "__main__":
+    unittest.main()

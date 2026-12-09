@@ -1,0 +1,109 @@
+# forest-walk
+
+A pseudo-3D walk through a forest, right in your terminal. A hiker walks (or
+runs) down a winding path while pines grow out of the haze, the sun crosses the
+sky, and night brings out the moon and the stars.
+
+It is made to sit in a pane next to your work. If you run your coding agents in
+[Herdr](https://github.com/herdrdev/herdr), they float in as balloons when
+they need you or when they finish: double jump to catch one and read what it
+says.
+
+Single file, pure Python standard library, about 5% of one CPU core.
+
+## Install
+
+Requires Python 3.12+, macOS or Linux, and a terminal with 24-bit color
+(Ghostty, iTerm2, WezTerm, Kitty, Alacritty, Windows Terminal via WSL...).
+macOS Terminal.app does not support 24-bit color.
+
+```sh
+uv tool install git+https://github.com/davidivab/forest-walk
+# or
+pipx install git+https://github.com/davidivab/forest-walk
+```
+
+Then run `forest-walk`.
+
+Or just grab the file and run it:
+
+```sh
+curl -O https://raw.githubusercontent.com/davidivab/forest-walk/main/forest_walk.py
+python3 forest_walk.py
+```
+
+## Keys
+
+| Key | What it does |
+| --- | --- |
+| `↑` `↓` | Speed, from 3 to 20 km/h in steps of 1 km/h. It starts at 3 km/h. |
+| `←` `→` | Bend the path 5% of the screen per press, up to 30%. It straightens back on its own. |
+| `space` | Jump. Press again in the air to double jump. |
+| `q` | Quit. Your score is kept for next time. |
+
+Below 8 km/h the hiker walks, from 8 km/h it runs, and from 12 km/h it
+sprints, swinging its arms.
+
+## Puddles, rocks and score
+
+From 12 km/h, puddles and rocks show up on the path:
+
+- **Puddle**: jump once.
+- **Rock**: double jump.
+
+The number in the top-right corner counts the obstacles you cleared in a row.
+Hitting one resets it to 0, and three hits in a row send you back to 3 km/h.
+
+## Agent balloons (Herdr)
+
+When forest-walk runs inside a [Herdr](https://github.com/herdrdev/herdr)
+pane, it checks your agents every few seconds:
+
+- **Red balloon**: an agent is blocked, waiting for your approval or answer.
+- **Blue balloon**: an agent finished its work.
+
+Balloons appear far down the path and float toward you, while walking or
+running. Double jump to catch one: a speech bubble opens with the agent, its
+workspace and tab, its task and the last lines of its screen, and you slow down
+to 3 km/h. Press `space` to close it and get your speed back.
+
+A missed balloon comes back at the end of the queue, and queued balloons always
+keep some distance between them. When you handle the agent in Herdr (answer it
+or look at its result), its balloon goes away.
+
+Reading an agent's screen does not mark it as seen in Herdr.
+
+Try it without real agents:
+
+```sh
+forest-walk --demo-balloons
+```
+
+## Options
+
+| Option | What it does |
+| --- | --- |
+| `--fine` | Smaller pixels: six per terminal cell instead of two. Needs a font or terminal that draws Unicode sextant characters, and uses about three times more CPU. |
+| `--demo-balloons` | Two sample agents, to see the balloons in action. |
+| `--help` | Show the help. |
+
+The score is saved in `~/.local/state/forest-walk/state.json`. Set
+`FOREST_WALK_STATE` to use another file.
+
+## How it works
+
+Each terminal cell shows two pixels with the upper half block character `▀`:
+the top pixel is the character color and the bottom pixel is the background
+color, both in 24-bit color. The road and trees use the same trick as the
+pseudo-3D racing games of the 1980s: every screen row maps to a distance, so
+things scale with `1 / distance` as they approach.
+
+## Tests
+
+```sh
+python3 -m unittest discover -s tests
+```
+
+## License
+
+MIT
