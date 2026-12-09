@@ -172,10 +172,30 @@ class AgentBalloons(unittest.TestCase):
         scene.sync_agents({("p1", "blocked", 1): event("red", 1)})
         key = run_to_balloon(scene, presses=2)
         self.assertEqual(scene.bubble["key"], key)
-        self.assertEqual(scene.kmh, fw.BUBBLE_KMH)
+        self.assertEqual(scene.kmh, 14)
         scene.jump()
         self.assertIsNone(scene.bubble)
         self.assertEqual(scene.kmh, 14)
+
+    def test_an_open_bubble_pauses_the_game(self):
+        scene = make_scene(14)
+        scene.sync_agents({("p1", "blocked", 1): event("red", 1), ("p2", "done", 2): event("blue", 2)})
+        scene.spawn()
+        scene.open_bubble(scene.balloons.pop(0))
+        scene.jump_y, scene.jump_vy, scene.jumps_used = 3.0, 1.0, 2
+        frozen = (scene.pos, scene.meters, scene.hour, scene.gait_phase, scene.jump_y,
+                  [b["z"] for b in scene.balloons], [o["z"] for o in scene.obstacles])
+        fw.apply_keys(scene, b"\x1b[A\x1b[B\x1b[C")
+        for _ in range(24):
+            scene.step(DT)
+        self.assertEqual(scene.kmh, 14)
+        self.assertEqual(scene.bend_target, 0.0)
+        self.assertEqual(frozen, (scene.pos, scene.meters, scene.hour, scene.gait_phase, scene.jump_y,
+                                  [b["z"] for b in scene.balloons], [o["z"] for o in scene.obstacles]))
+        self.assertIn("paused", scene.hud())
+        scene.jump()
+        scene.step(DT)
+        self.assertGreater(scene.pos, frozen[0])
 
     def test_balloons_can_be_caught_while_walking(self):
         scene = make_scene(3)

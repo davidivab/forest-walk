@@ -64,8 +64,9 @@ pane, it checks your agents every few seconds:
 
 Balloons appear far down the path and float toward you, while walking or
 running. Double jump to catch one: a speech bubble opens with the agent, its
-workspace and tab, its task and the last lines of its screen, and you slow down
-to 3 km/h. Press `space` to close it and get your speed back.
+workspace and tab, its task and the last lines of its screen, and the walk
+pauses while you read. Press `space` to close it and keep walking at the same
+speed.
 
 A missed balloon comes back at the end of the queue, and queued balloons always
 keep some distance between them. When you handle the agent in Herdr (answer it

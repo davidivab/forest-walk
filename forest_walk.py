@@ -15,8 +15,8 @@ Keys:
                 puddles (one jump) and rocks (double jump) appear on the path.
                 Herdr agents that need you (red balloon, state blocked) or that
                 finished (blue balloon, state done) float in as balloons: double
-                jump to catch one and read its message at 3 km/h; space closes
-                it and restores your speed. A missed balloon comes back.
+                jump to catch one and read its message while the walk pauses;
+                space closes it and the walk goes on. A missed balloon comes back.
   q             quit; the score is kept for the next session
 
 Run with --fine for smaller pixels: six per terminal cell instead of two.
@@ -55,7 +55,6 @@ STATE_FILE = os.environ.get(
 BALLOON_START = 10.0   # world units ahead where a new agent balloon appears
 BALLOON_GAP = 5.0      # minimum distance between two queued balloons
 BALLOON_DRIFT = 0.3    # balloons float toward the hiker on the wind (units per second)
-BUBBLE_KMH = 3         # speed while a balloon's message is open
 AGENT_POLL_SECONDS = 3.0
 # Herdr agent state -> balloon kind: blocked waits for you, done finished its work.
 BALLOON_KINDS = {"blocked": "red", "done": "blue"}
@@ -231,7 +230,6 @@ class Scene:
         self.balloons = []        # agent balloons floating toward the hiker
         self.caught = set()       # agent events already read, so they do not come back
         self.bubble = None        # message of the caught balloon, while it is open
-        self.speed_before_bubble = MIN_KMH
 
     @property
     def running(self):
@@ -259,10 +257,12 @@ class Scene:
     # ---- input --------------------------------------------------------
 
     def faster(self):
-        self.kmh = min(MAX_KMH, self.kmh + 1)
+        if not self.bubble:
+            self.kmh = min(MAX_KMH, self.kmh + 1)
 
     def slower(self):
-        self.kmh = max(MIN_KMH, self.kmh - 1)
+        if not self.bubble:
+            self.kmh = max(MIN_KMH, self.kmh - 1)
 
     @property
     def sprinting(self):
@@ -279,6 +279,8 @@ class Scene:
         self.jumps_used += 1
 
     def steer(self, direction):
+        if self.bubble:
+            return
         self.bend_target = max(-MAX_BEND, min(MAX_BEND, self.bend_target + direction * BEND_STEP))
 
     # ---- simulation ---------------------------------------------------
@@ -334,6 +336,8 @@ class Scene:
 
     def step(self, dt):
         self.clock += dt
+        if self.bubble:  # an open message pauses the walk
+            return
         units = self.kmh * UNITS_PER_KMH * dt
         self.pos += units
         self.meters += self.kmh / 3.6 * dt
@@ -438,12 +442,9 @@ class Scene:
 
     def open_bubble(self, balloon):
         self.bubble = {"key": balloon["key"], **balloon["info"]}
-        self.speed_before_bubble = self.kmh
-        self.kmh = BUBBLE_KMH
 
     def close_bubble(self):
         self.bubble = None
-        self.kmh = self.speed_before_bubble
 
     def say(self, text):
         self.message = text
@@ -824,13 +825,14 @@ class Scene:
         lines.append(("rule", ""))
         for line in info["detail"]:
             lines += [("text", t) for t in textwrap.wrap(line, width) or [""]]
-        lines += [("text", ""), ("hint", "space: close and go back to your speed")]
+        lines += [("text", ""), ("hint", "space: close and keep walking")]
         return lines
 
     def hud(self):
         hours = int(self.hour)
         minutes = int((self.hour - hours) * 60)
         gait = "running" if self.running else "walking"
+        gait = "paused" if self.bubble else gait
         text = f" {hours:02d}:{minutes:02d}   {self.kmh:2d} km/h {gait}   {self.meters:6.0f} m"
         if self.clock < self.message_until:
             text += f"   {self.message}"
