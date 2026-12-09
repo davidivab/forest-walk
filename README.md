@@ -22,6 +22,14 @@ default small pixels also need a font that draws Unicode sextant characters; if
 you see boxes or odd symbols, run with `--normal`.
 macOS Terminal.app does not support 24-bit color.
 
+With Homebrew (macOS or Linux):
+
+```sh
+brew install davidivab/tap/forest-walk
+```
+
+Or with uv or pipx:
+
 ```sh
 uv tool install git+https://github.com/davidivab/forest-walk
 # or
