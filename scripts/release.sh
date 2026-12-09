@@ -3,7 +3,7 @@
 #
 #   scripts/release.sh 0.2.0
 #
-# It runs the tests, sets __version__, commits, tags vX.Y.Z, pushes, creates the
+# It runs the tests, sets the version (forest_walk.py and herdr-plugin.toml), commits, tags vX.Y.Z, pushes, creates the
 # GitHub release, and points the formula in davidivab/homebrew-tap at the new
 # tarball. The tap's own CI then installs and tests the formula.
 # Needs: git, gh (logged in), python3, curl, shasum.
@@ -46,11 +46,14 @@ python3 -m unittest discover -s tests
 echo "==> $current -> $version"
 python3 - "$version" <<'PY'
 import re, sys
-path = "forest_walk.py"
-text = open(path).read()
-text, count = re.subn(r'^__version__ = ".*"$', f'__version__ = "{sys.argv[1]}"', text, flags=re.M)
-assert count == 1, "__version__ not found"
-open(path, "w").write(text)
+for path, pattern, line in (
+    ("forest_walk.py", r'^__version__ = ".*"$', f'__version__ = "{sys.argv[1]}"'),
+    ("herdr-plugin.toml", r'^version = ".*"$', f'version = "{sys.argv[1]}"'),
+):
+    text = open(path).read()
+    text, count = re.subn(pattern, line, text, count=1, flags=re.M)
+    assert count == 1, f"version line not found in {path}"
+    open(path, "w").write(text)
 PY
 git commit -qam "chore: release $tag"
 git tag -a "$tag" -m "forest-walk $version"

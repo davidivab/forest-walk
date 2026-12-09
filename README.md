@@ -45,6 +45,27 @@ curl -O https://raw.githubusercontent.com/davidivab/forest-walk/main/forest_walk
 python3 forest_walk.py
 ```
 
+### As a Herdr plugin
+
+```sh
+herdr plugin install davidivab/forest-walk
+herdr plugin pane open --plugin davidivab.forest-walk --entrypoint walk
+```
+
+The pane opens in a split next to the focused pane. To open it with a key, add
+this to Herdr's `config.toml`:
+
+```toml
+[[keys.command]]
+key = "prefix+w"
+type = "plugin_action"
+command = "davidivab.forest-walk.open"
+description = "open forest walk"
+```
+
+The plugin needs Python 3.12 or newer on `PATH` (macOS ships 3.9 as `python3`;
+`brew install python` gives you a newer one). It runs on macOS and Linux.
+
 ## Keys
 
 | Key | What it does |

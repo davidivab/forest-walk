@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from contextlib import redirect_stdout
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -265,6 +266,34 @@ class Options(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(SystemExit) as raised:
                 fw.parse_options(args)
             self.assertIn(args[0], str(raised.exception.code))
+
+
+class HerdrPlugin(unittest.TestCase):
+    ROOT = os.path.join(os.path.dirname(__file__), "..")
+
+    def test_herdr_bin_path_from_the_plugin_runtime_wins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = os.path.join(tmp, "herdr")
+            with open(fake, "w") as f:
+                f.write("#!/bin/sh\n")
+            os.chmod(fake, 0o755)
+            env = {"HERDR_ENV": "1", "HERDR_BIN_PATH": fake, "PATH": tmp + "/none"}
+            with unittest.mock.patch.dict(os.environ, env, clear=True):
+                self.assertEqual(fw.herdr_binary(), fake)
+            with unittest.mock.patch.dict(os.environ, {"HERDR_ENV": "1", "PATH": tmp}, clear=True):
+                self.assertEqual(fw.herdr_binary(), fake)
+            with unittest.mock.patch.dict(os.environ, {"PATH": tmp}, clear=True):
+                self.assertIsNone(fw.herdr_binary())
+
+    def test_manifest_matches_the_game(self):
+        import tomllib
+        with open(os.path.join(self.ROOT, "herdr-plugin.toml"), "rb") as f:
+            manifest = tomllib.load(f)
+        self.assertEqual(manifest["version"], fw.__version__)
+        for key in ("id", "name", "min_herdr_version", "platforms"):
+            self.assertIn(key, manifest)
+        launcher = manifest["panes"][0]["command"]
+        self.assertTrue(os.access(os.path.join(self.ROOT, launcher[-1]), os.X_OK))
 
 
 class Rendering(unittest.TestCase):

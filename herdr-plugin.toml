@@ -1,0 +1,23 @@
+# Herdr plugin manifest: opens forest-walk in a pane, where agents that need
+# you (red) or that finished (blue) float in as balloons.
+# Reference: https://herdr.dev/docs/plugins/
+
+id = "davidivab.forest-walk"
+name = "Forest Walk"
+version = "0.1.1"
+min_herdr_version = "0.9.5"
+description = "A pseudo-3D forest walk in a pane: agents that need you or that finished float in as balloons. Needs Python 3.12+."
+# The game reads keys with termios, which Windows does not have.
+platforms = ["linux", "macos"]
+
+[[panes]]
+id = "walk"
+title = "Forest Walk"
+placement = "split"
+command = ["sh", "bin/herdr-pane.sh"]
+
+[[actions]]
+id = "open"
+title = "Open Forest Walk"
+description = "Open the walk in a split next to the focused pane."
+command = ["sh", "-c", "exec \"$HERDR_BIN_PATH\" plugin pane open --plugin davidivab.forest-walk --entrypoint walk --focus"]

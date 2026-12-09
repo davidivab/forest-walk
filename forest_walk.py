@@ -869,6 +869,16 @@ def clean_lines(text, keep):
     return lines[-keep:]
 
 
+def herdr_binary():
+    """The herdr CLI to poll, or None outside Herdr. Plugin panes get HERDR_BIN_PATH."""
+    if os.environ.get("HERDR_ENV") != "1":
+        return None
+    given = os.environ.get("HERDR_BIN_PATH")
+    if given and os.access(given, os.X_OK):
+        return given
+    return shutil.which("herdr")
+
+
 class AgentWatcher:
     """Polls Herdr in a background thread for agents that are blocked or done."""
 
@@ -876,7 +886,8 @@ class AgentWatcher:
         self.events = {}
         self.details = {}
         self.lock = threading.Lock()
-        if os.environ.get("HERDR_ENV") == "1" and shutil.which("herdr"):
+        self.binary = herdr_binary()
+        if self.binary:
             threading.Thread(target=self.loop, daemon=True).start()
 
     def snapshot(self):
@@ -884,7 +895,7 @@ class AgentWatcher:
             return dict(self.events)
 
     def herdr(self, *args):
-        return subprocess.run(["herdr", *args], capture_output=True, text=True, timeout=5).stdout
+        return subprocess.run([self.binary, *args], capture_output=True, text=True, timeout=5).stdout
 
     def loop(self):
         while True:
