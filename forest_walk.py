@@ -10,7 +10,8 @@ as balloons.
 Keys:
   up / down     walking speed, 3 to 20 km/h in steps of 1 km/h
   left / right  bend the path 5% of the screen width per press, up to 30%;
-                it straightens back slowly on its own
+                it straightens back slowly on its own. Keep turning one way to
+                pan the backdrop: a city to the far left, the desert to the far right
   space         jump; press again in the air to double jump. From 12 km/h
                 puddles (one jump) and rocks (double jump) appear on the path.
                 Herdr agents that need you (red balloon, state blocked) or that
@@ -27,6 +28,7 @@ Run with --version to print the version.
 """
 __version__ = "0.2.0"
 
+import bisect
 import json
 import math
 import os
@@ -137,6 +139,24 @@ DIGITS = {
 HUD_BG = (24, 28, 32)
 HUD_FG = (200, 204, 210)
 
+# Hills: terrain height in camera heights, a sum of (amplitude, length, phase) waves.
+HILLS = ((1.5, 4.5, 0.0), (0.45, 1.9, 1.0))
+HILL_FADE = 20.0       # hills this far away look half as high
+GROUND_FAR = 120.0     # farthest ground depth drawn, in world units
+GROUND_STEP = 1.015    # each ground sample lies this factor farther than the last
+# Panorama: heading is how far the view has turned, in screen widths (left negative).
+HEADING_RATE = 0.4     # screen widths per second for each unit of path bend
+HEADING_LIMIT = 1.6
+BIOME_START = 0.5      # the city or desert starts this far from straight ahead...
+BIOME_FULL = 1.0       # ...and fills the backdrop from here on
+CITY = (66, 72, 98)
+CITY_DARK = (48, 52, 74)
+WINDOW_DAY = (150, 172, 200)
+WINDOW_NIGHT = (255, 214, 120)
+MESA = (190, 138, 104)
+DUNE_LIT = (222, 186, 128)
+DUNE_SHADE = (190, 150, 98)
+
 HIKER_COLORS = {
     "H": (214, 180, 110), "h": (160, 125, 70), "r": (70, 45, 30),
     "S": (228, 185, 145), "C": (65, 100, 165), "c": (45, 70, 120),
@@ -215,6 +235,9 @@ class Scene:
         self.bend = 0.0
         self.bend_target = 0.0
         self.sky_offset = 0.0
+        self.heading = 0.0       # panorama: <0 looks toward the city, >0 toward the desert
+        self.ground_ds = []      # ground samples by depth and the first sky row they leave
+        self.ground_clips = []
         self.clock = 0.0
         self.trees = []
         self.next_tree_z = 1.0
@@ -362,6 +385,7 @@ class Scene:
         elif self.bend_target < 0:
             self.bend_target = min(0.0, self.bend_target + STRAIGHTEN_RATE * dt)
         self.bend += (self.bend_target - self.bend) * min(1.0, dt * 3)
+        self.heading = max(-HEADING_LIMIT, min(HEADING_LIMIT, self.heading + self.bend * HEADING_RATE * dt))
         shift = self.bend * units * 80
         self.sky_offset += shift
         for cloud in self.clouds:
@@ -454,6 +478,31 @@ class Scene:
     def say(self, text):
         self.message = text
         self.message_until = self.clock + MESSAGE_SECONDS
+
+    def terrain(self, z):
+        """Ground height at world depth z, in camera heights."""
+        return sum(a * math.sin(z / length + phase) for a, length, phase in HILLS)
+
+    def ground_y(self, d, base=None):
+        """Screen row of the ground d units ahead; the ground at d = 1 stays at the bottom."""
+        if base is None:
+            base = self.terrain(self.pos + 1)
+        # Far hills flatten out so they do not hide the whole backdrop.
+        rise = (self.terrain(self.pos + d) - base) / (1 + d / HILL_FADE)
+        return self.hy + (self.ph - self.hy) / d * (1 - rise)
+
+    def ground_clip_at(self, d):
+        """First row hidden by nearer ground for something d units ahead."""
+        i = bisect.bisect_left(self.ground_ds, d)
+        return self.ground_clips[i - 1] if i else self.ph
+
+    def biome_at(self, x):
+        """(city, forest, desert) weights of the backdrop at pixel column x."""
+        v = self.heading + x / self.pw - 0.5
+        span = BIOME_FULL - BIOME_START
+        city = max(0.0, min(1.0, (-v - BIOME_START) / span))
+        desert = max(0.0, min(1.0, (v - BIOME_START) / span))
+        return city, 1.0 - city - desert, desert
 
     def path_center(self, p):
         p = min(p, 1.0)
@@ -554,78 +603,136 @@ class Scene:
                     buf[y][x] = mix(buf[y][x], color, 0.82)
 
     def draw_mountains(self, buf):
+        """Backdrop: forest mountains ahead, a city skyline far left, dunes far right."""
         hy, off = self.hy, self.sky_offset
         far_color = self.tone(FAR_MOUNTAIN, 0.35)
+        mesa = self.tone(MESA, 0.35)
         snow = self.tone(SNOW, 0.2)
         mid_color = self.tone(MID_MOUNTAIN, 0.2)
         treeline = self.tone(TREELINE, 0.1)
+        city_colors = (self.tone(CITY, 0.25), self.tone(CITY_DARK, 0.25))
+        window = mix(self.tone(WINDOW_DAY, 0.25), WINDOW_NIGHT, self.night)
+        dune_lit, dune_shade = self.tone(DUNE_LIT, 0.2), self.tone(DUNE_SHADE, 0.2)
+        rows_per_window = max(1, round(self.ph / 72))
         for x in range(self.pw):
+            city, forest, desert = self.biome_at(x)
             col = x / self.per_col  # shapes are defined per terminal column
             fx = col + off * 0.15
             far = hy * (0.20 + 0.10 * math.sin(fx * 0.021) + 0.06 * math.sin(fx * 0.057 + 1.3)
                         + 0.03 * math.sin(fx * 0.13 + 0.4))
+            far *= 0.45 + 0.55 * forest + 0.45 * desert
             top = hy - int(far)
+            color = mix(far_color, mesa, desert)
             for y in range(max(0, top), hy + 1):
-                buf[y][x] = snow if far > hy * 0.27 and y - top < 2 else far_color
-            mx = col + off * 0.3
-            mid = hy * (0.10 + 0.06 * math.sin(mx * 0.035 + 2) + 0.04 * math.sin(mx * 0.09))
-            for y in range(max(0, hy - int(mid)), hy + 1):
-                buf[y][x] = mid_color
-            tx = col + off * 0.6
-            spike = 1 - abs((tx * 0.35) % 2 - 1)
-            line = hy * (0.03 + 0.015 * math.sin(tx * 0.05)) + spike * hy * 0.03 * (0.6 + 0.4 * math.sin(tx * 0.7))
-            for y in range(max(0, hy - int(line)), hy + 1):
-                buf[y][x] = treeline
+                buf[y][x] = snow if forest > 0.5 and far > hy * 0.27 and y - top < 2 else color
+            if forest > 0:
+                mx = col + off * 0.3
+                mid = forest * hy * (0.10 + 0.06 * math.sin(mx * 0.035 + 2) + 0.04 * math.sin(mx * 0.09))
+                for y in range(max(0, hy - int(mid)), hy + 1):
+                    buf[y][x] = mid_color
+            if city > 0:
+                cx = col + off * 0.3
+                lot = int(cx // 7)
+                h = (lot * 2654435761) & 0xFFFF
+                inside = cx - lot * 7
+                if inside < 6 - h % 2:  # a gap of one column between some buildings
+                    tall = city * hy * (0.16 + 0.40 * (h % 97) / 96)
+                    top = hy - int(tall)
+                    wall = city_colors[h % 2]
+                    lit_col = int(inside) % 2 == 1 and 0 < inside < 5
+                    for y in range(max(0, top), hy + 1):
+                        floor = (y - top) // rows_per_window
+                        pane = lit_col and floor % 2 == 1 and y < hy - 1
+                        # By day every pane shows; at night only some rooms have the light on.
+                        on = pane and (self.night < 0.5 or (h >> (floor % 12)) & 1)
+                        buf[y][x] = window if on else wall
+            if desert > 0:
+                dx = col + off * 0.45
+                dune = desert * hy * (0.14 + 0.06 * math.sin(dx * 0.03) + 0.04 * math.sin(dx * 0.011 + 2))
+                shade = math.cos(dx * 0.03) * 1.05 + math.cos(dx * 0.011 + 2) * 0.22 > 0
+                for y in range(max(0, hy - int(dune)), hy + 1):
+                    buf[y][x] = dune_shade if shade else dune_lit
+            if forest > 0:
+                tx = col + off * 0.6
+                spike = 1 - abs((tx * 0.35) % 2 - 1)
+                line = hy * (0.03 + 0.015 * math.sin(tx * 0.05)) + spike * hy * 0.03 * (0.6 + 0.4 * math.sin(tx * 0.7))
+                for y in range(max(0, hy - int(line * forest)), hy + 1):
+                    buf[y][x] = treeline
 
     def draw_ground(self, buf):
-        pw, ph, hy = self.pw, self.ph, self.hy
-        flowers = [self.lit(f) for f in FLOWERS]
-        for y in range(hy + 1, ph):
-            p = (y - hy) / (ph - hy)
-            depth = self.pos + 1 / p
-            stripe = int(depth / BAND) % 2
-            fade = haze_amount(p, 0.35, 0.7)
-            grass = self.tone(GRASS[stripe], fade)
-            path = self.tone(PATH[stripe], fade)
-            edge = self.tone(PATH_EDGE, fade)
-            row = [grass] * pw
-            center = self.path_center(p)
-            half = p * pw * PATH_WIDTH
-            left, right = int(center - half), int(center + half) + 1
-            lo, hi = max(0, left), min(pw, right)
-            if hi > lo:
-                row[lo:hi] = [path] * (hi - lo)
-            border = max(1, int(half * 0.08))
-            for x in list(range(left - border, left)) + list(range(right, right + border)):
-                if 0 <= x < pw:
-                    row[x] = edge
-            if fade < 0.6:
-                pebble = self.tone(PEBBLE, fade)
-                light_tuft = self.tone(GRASS_LIGHT, fade)
-                dark_tuft = self.tone(GRASS_DARK, fade)
-                grain = int(depth * 14)
-                count = int(pw * 0.16 * p + 2)
-                for i in range(count):
-                    h = ((grain * 73856093) ^ (i * 19349663)) * 2654435761 >> 5 & 0xFFFFFF
-                    x = int(center) + (h % (2 * pw)) - pw
-                    if not 0 <= x < pw:
-                        continue
-                    if left <= x < right:
-                        if h % 7 == 0:
-                            row[x] = pebble
-                    elif h % 53 == 0 and p > 0.3:
-                        row[x] = flowers[h % 3]
-                    else:
-                        row[x] = light_tuft if h % 2 else dark_tuft
-            buf[y] = row
+        """Draw the ground from near to far so hill crests hide what lies behind them."""
+        ph, hy = self.ph, self.hy
+        self.flowers = [self.lit(f) for f in FLOWERS]
+        base = self.terrain(self.pos + 1)
+        self.ground_ds, self.ground_clips = [], []
+        clip = ph  # rows from clip down are already ground
+        prev_d, prev_y = 1.0, float(ph)
+        d = 1.0
+        while d < GROUND_FAR:
+            d *= GROUND_STEP
+            y = self.ground_y(d, base)
+            top = max(0, int(y))
+            if top < clip:
+                for row in range(top, clip):
+                    t = (prev_y - row) / (prev_y - y) if prev_y != y else 1.0
+                    buf[row] = self.ground_row(prev_d + (d - prev_d) * max(0.0, min(1.0, t)))
+                clip = top
+            self.ground_ds.append(d)
+            self.ground_clips.append(clip)
+            prev_d, prev_y = d, y
+        for row in range(hy + 1, clip):  # beyond the farthest sample, flat haze
+            buf[row] = self.ground_row(GROUND_FAR)
+
+    def ground_row(self, d):
+        """One row of grass and path d units ahead."""
+        pw = self.pw
+        p = 1 / d
+        depth = self.pos + d
+        stripe = int(depth / BAND) % 2
+        fade = haze_amount(p, 0.35, 0.7)
+        grass = self.tone(GRASS[stripe], fade)
+        path = self.tone(PATH[stripe], fade)
+        edge = self.tone(PATH_EDGE, fade)
+        row = [grass] * pw
+        center = self.path_center(p)
+        half = p * pw * PATH_WIDTH
+        left, right = int(center - half), int(center + half) + 1
+        lo, hi = max(0, left), min(pw, right)
+        if hi > lo:
+            row[lo:hi] = [path] * (hi - lo)
+        border = max(1, int(half * 0.08))
+        for x in list(range(left - border, left)) + list(range(right, right + border)):
+            if 0 <= x < pw:
+                row[x] = edge
+        if fade < 0.6:
+            pebble = self.tone(PEBBLE, fade)
+            light_tuft = self.tone(GRASS_LIGHT, fade)
+            dark_tuft = self.tone(GRASS_DARK, fade)
+            grain = int(depth * 14)
+            count = int(pw * 0.16 * p + 2)
+            for i in range(count):
+                h = ((grain * 73856093) ^ (i * 19349663)) * 2654435761 >> 5 & 0xFFFFFF
+                x = int(center) + (h % (2 * pw)) - pw
+                if not 0 <= x < pw:
+                    continue
+                if left <= x < right:
+                    if h % 7 == 0:
+                        row[x] = pebble
+                elif h % 53 == 0 and p > 0.3:
+                    row[x] = self.flowers[h % 3]
+                else:
+                    row[x] = light_tuft if h % 2 else dark_tuft
+        return row
 
     def draw_trees(self, buf):
         pw, ph, hy = self.pw, self.ph, self.hy
         visible = [t for t in self.trees if TREE_NEAR < t["z"] - self.pos < TREE_FAR]
         visible.sort(key=lambda t: t["z"], reverse=True)
         for tree in visible:
-            p = 1 / (tree["z"] - self.pos)
-            base_y = hy + p * (ph - hy)
+            d = tree["z"] - self.pos
+            p = 1 / d
+            base_y = self.ground_y(d)
+            limit = min(ph, self.ground_clip_at(d))
             base_x = self.path_center(p) + tree["side"] * p * pw * PATH_WIDTH
             height = p * ph * 0.55 * tree["scale"]
             fade = haze_amount(p)
@@ -634,14 +741,14 @@ class Scene:
             trunk = self.tone(TRUNK, fade)
             if height < 2.5:
                 y, x = int(base_y) - 1, int(base_x)
-                if 0 <= y < ph and 0 <= x < pw:
+                if 0 <= y < limit and 0 <= x < pw:
                     buf[y][x] = dark
                 continue
             top = base_y - height
             trunk_h = max(1, int(height * 0.13))
             foliage_bottom = base_y - trunk_h
             width = height * 0.42 / self.aspect
-            for y in range(max(0, int(top)), min(ph, int(foliage_bottom) + 1)):
+            for y in range(max(0, int(top)), min(limit, int(foliage_bottom) + 1)):
                 r = (y - top) / max(1e-6, foliage_bottom - top)
                 tier_pos = r * 3
                 t = tier_pos - min(2, int(tier_pos))
@@ -657,7 +764,7 @@ class Scene:
             trunk_w = max(1, int(width * 0.1))
             x0 = max(0, int(base_x - trunk_w / 2))
             x1 = min(pw, int(base_x - trunk_w / 2) + trunk_w)
-            for y in range(max(0, int(foliage_bottom)), min(ph, int(base_y))):
+            for y in range(max(0, int(foliage_bottom)), min(limit, int(base_y))):
                 if x1 > x0:
                     buf[y][x0:x1] = [trunk] * (x1 - x0)
 
@@ -669,7 +776,8 @@ class Scene:
             if d <= TREE_NEAR:
                 continue
             p = 1 / d
-            cy = hy + p * (ph - hy)
+            cy = self.ground_y(d)
+            limit = min(ph, self.ground_clip_at(d))
             cx = self.path_center(p) + obstacle["shift"] * p * pw * PATH_WIDTH
             fade = haze_amount(p)
             if obstacle["kind"] == "puddle":
@@ -679,7 +787,7 @@ class Scene:
                 rx = p * pw * PATH_WIDTH * 0.75
                 ry = max(0.6, rx * 0.22 * self.aspect)
                 for y in range(int(cy - ry), int(cy + ry) + 1):
-                    if not 0 <= y < ph:
+                    if not 0 <= y < limit:
                         continue
                     dy = (y - cy) / ry
                     if abs(dy) > 1:
@@ -694,7 +802,7 @@ class Scene:
                 rx = p * pw * PATH_WIDTH * 0.45
                 height = rx * 1.1 * self.aspect
                 for y in range(int(cy - height), int(cy) + 1):
-                    if not 0 <= y < ph:
+                    if not 0 <= y < limit:
                         continue
                     rel = (cy - y) / max(height, 0.5)
                     half = rx * math.sqrt(max(0.0, 1 - rel * rel))
@@ -787,7 +895,8 @@ class Scene:
             if d <= TREE_NEAR:
                 continue
             p = 1 / d
-            ground = hy + p * (ph - hy)
+            ground = self.ground_y(d)
+            limit = min(ph, self.ground_clip_at(d))
             cx = self.path_center(p)
             # Hovers at double-jump height: above the hiker's head at the hiker's depth.
             altitude = 26 * sy * p
@@ -799,9 +908,9 @@ class Scene:
             # String hanging from the knot, with a slight wave.
             for y in range(int(cy + ry), int(min(ph - 1, ground - altitude * 0.35))):
                 x = int(cx + math.sin(y * 0.35 + self.clock * 2) * max(1.0, r * 0.25) / self.aspect)
-                if 0 <= x < pw and 0 <= y < ph:
+                if 0 <= x < pw and 0 <= y < limit:
                     buf[y][x] = string
-            for y in range(max(0, int(cy - ry)), min(ph, int(cy + ry) + 1)):
+            for y in range(max(0, int(cy - ry)), min(limit, int(cy + ry) + 1)):
                 dy = (y - cy) / ry
                 if abs(dy) > 1:
                     continue
@@ -816,7 +925,7 @@ class Scene:
                     else:
                         row[x] = body
             knot_y = int(cy + ry)
-            if 0 <= knot_y < ph:
+            if 0 <= knot_y < limit:
                 for x in range(int(cx - max(1, r * 0.2)), int(cx + max(1, r * 0.2)) + 1):
                     if 0 <= x < pw:
                         buf[knot_y][x] = shade

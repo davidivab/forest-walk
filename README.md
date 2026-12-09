@@ -1,7 +1,7 @@
 # forest-walk
 
 A pseudo-3D walk through a forest, right in your terminal. A hiker walks (or
-runs) down a winding path while pines grow out of the haze, the sun crosses the
+runs) down a winding path over hills while pines grow out of the haze, the sun crosses the
 sky, and night brings out the moon and the stars.
 
 It is made to sit in a pane next to your work. If you run your coding agents in
@@ -71,7 +71,7 @@ The plugin needs Python 3.12 or newer on `PATH` (macOS ships 3.9 as `python3`;
 | Key | What it does |
 | --- | --- |
 | `↑` `↓` | Speed, from 3 to 20 km/h in steps of 1 km/h. It starts at 3 km/h. |
-| `←` `→` | Bend the path 5% of the screen per press, up to 30%. It straightens back on its own. |
+| `←` `→` | Bend the path 5% of the screen per press, up to 30%. It straightens back on its own. Keep turning one way to pan the backdrop: a city to the far left, the desert to the far right. |
 | `space` | Jump. Press again in the air to double jump. |
 | `q` | Quit. Your score is kept for next time. |
 

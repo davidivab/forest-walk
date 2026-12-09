@@ -296,6 +296,56 @@ class HerdrPlugin(unittest.TestCase):
         self.assertTrue(os.access(os.path.join(self.ROOT, launcher[-1]), os.X_OK))
 
 
+class HillsAndPanorama(unittest.TestCase):
+    def test_the_path_climbs_and_descends_hills(self):
+        scene = make_scene()
+        ahead = []
+        for z in range(80):
+            scene.pos = z
+            ahead.append(scene.ground_y(6))
+        self.assertTrue(any(y < scene.hy for y in ahead), "an uphill rises above the horizon")
+        flat = scene.hy + (scene.ph - scene.hy) / 6
+        self.assertTrue(any(y > flat + 2 for y in ahead), "a downhill drops below the flat ground")
+
+    def test_ground_covers_the_sky_on_an_uphill_and_hides_what_is_behind_the_crest(self):
+        scene = make_scene()
+        for z in range(400):
+            scene.pos = z / 4
+            if scene.ground_y(6) < scene.hy - 3:
+                break
+        scene.setup_light()
+        buf = scene.draw_sky()
+        buf += [None] * (scene.ph - len(buf))
+        sky_row = list(buf[scene.hy - 2])
+        scene.draw_ground(buf)
+        self.assertNotEqual(buf[scene.hy - 2], sky_row)
+        self.assertLess(scene.ground_clip_at(60), scene.ground_y(60))
+        scene.render()  # trees and sprites behind the crest are clipped without errors
+
+    def test_the_backdrop_is_forest_ahead_city_far_left_and_desert_far_right(self):
+        scene = make_scene()
+        for x in (0, scene.pw // 2, scene.pw - 1):
+            self.assertEqual(scene.biome_at(x), (0.0, 1.0, 0.0))
+        for _ in range(6):
+            scene.steer(-1)
+        for frame in range(int(40 / DT)):
+            if frame % 12 == 0:
+                scene.steer(-1)
+            scene.step(DT)
+        city, forest, desert = scene.biome_at(scene.pw // 2)
+        self.assertGreater(city, 0.9)
+        self.assertEqual(desert, 0.0)
+        for frame in range(int(80 / DT)):
+            if frame % 12 == 0:
+                scene.steer(1)
+            scene.step(DT)
+        city, forest, desert = scene.biome_at(scene.pw // 2)
+        self.assertGreater(desert, 0.9)
+        self.assertEqual(city, 0.0)
+        self.assertLessEqual(abs(scene.heading), fw.HEADING_LIMIT)
+        scene.render()
+
+
 class Rendering(unittest.TestCase):
     def test_every_hour_and_speed_renders_valid_frames_in_both_modes(self):
         for fine in (False, True):
