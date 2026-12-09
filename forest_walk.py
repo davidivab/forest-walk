@@ -23,7 +23,10 @@ Pixels are small by default: six per terminal cell (Unicode sextants). Run with
 --normal for bigger pixels, two per cell, if your font lacks sextants or to
 save CPU.
 Run with --demo-balloons to try the balloons with two sample agents.
+Run with --version to print the version.
 """
+__version__ = "0.1.0"
+
 import json
 import math
 import os
@@ -1151,6 +1154,9 @@ def main():
     args = sys.argv[1:]
     if "-h" in args or "--help" in args:
         print(__doc__.strip())
+        return
+    if "--version" in args:
+        print(f"forest-walk {__version__}")
         return
     options = parse_options(args)
     if not sys.stdin.isatty() or not sys.stdout.isatty():

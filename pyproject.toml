@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "forest-walk"
-version = "0.1.0"
+dynamic = ["version"]
 description = "A pseudo-3D forest walk for your terminal, with Herdr agent balloons."
 readme = "README.md"
 license = "MIT"
@@ -27,6 +27,9 @@ Issues = "https://github.com/davidivab/forest-walk/issues"
 
 [project.scripts]
 forest-walk = "forest_walk:main"
+
+[tool.hatch.version]
+path = "forest_walk.py"
 
 [tool.hatch.build.targets.wheel]
 only-include = ["forest_walk.py"]

@@ -46,3 +46,20 @@ request, on Linux and macOS.
 - New scenery: rivers, bridges, deer, falling leaves.
 - Seasons or weather: rain, snow, fog.
 - Performance: fewer CPU cycles per frame.
+
+## Releasing (maintainers)
+
+The version lives in one place: `__version__` in `forest_walk.py`. To publish a
+new version, from an up-to-date `main` with no local changes:
+
+```sh
+scripts/release.sh 0.2.0
+```
+
+It runs the tests, sets the version, commits, tags `v0.2.0`, pushes, creates
+the GitHub release with generated notes, and updates the formula in
+[davidivab/homebrew-tap](https://github.com/davidivab/homebrew-tap). The tap's
+CI then audits, installs and tests the formula on macOS and Linux.
+
+Use [semantic versioning](https://semver.org/): patch for fixes, minor for new
+features, major for changes that break how people run it.

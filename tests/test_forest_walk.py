@@ -244,6 +244,21 @@ class Options(unittest.TestCase):
         self.assertEqual(fw.parse_options(["--normal"]), {"fine": False, "demo": False})
         self.assertEqual(fw.parse_options(["--demo-balloons"]), {"fine": True, "demo": True})
 
+    def test_version_prints_the_package_version(self):
+        import re
+        self.assertRegex(fw.__version__, r"^\d+\.\d+\.\d+$")
+        out = io.StringIO()
+        original = sys.argv
+        sys.argv = ["forest-walk", "--version"]
+        try:
+            with redirect_stdout(out):
+                fw.main()
+        finally:
+            sys.argv = original
+        self.assertEqual(out.getvalue(), f"forest-walk {fw.__version__}\n")
+        pyproject = open(os.path.join(os.path.dirname(__file__), "..", "pyproject.toml")).read()
+        self.assertTrue(re.search(r'^dynamic = \["version"\]', pyproject, re.M))
+
     def test_unknown_options_are_rejected(self):
         for args in (["--fine"], ["--nope"]):
             with self.subTest(args=args), self.assertRaises(SystemExit) as raised:

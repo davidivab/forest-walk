@@ -99,6 +99,7 @@ forest-walk --demo-balloons
 | --- | --- |
 | `--normal` | Bigger pixels: two per terminal cell instead of six. Use it if your font or terminal does not draw Unicode sextant characters, or to use about a quarter of the CPU. |
 | `--demo-balloons` | Two sample agents, to see the balloons in action. |
+| `--version` | Show the version. |
 | `--help` | Show the help. |
 
 The score is saved in `~/.local/state/forest-walk/state.json`. Set
